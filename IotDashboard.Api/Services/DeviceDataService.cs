@@ -1,6 +1,7 @@
 using IotDashboard.Infrastructure.ExternalServices.Mqtt;
 using IotDashboard.Application.Util;
 using IotDashboard.Api.Hubs;
+using IotDashboard.Domain.Entities;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
@@ -26,6 +27,7 @@ namespace IotDashboard.Api.Services
         private readonly IMqttPayloadDecoder _mqttPayloadDecoder;
         private readonly ITelemetryPersistenceService _telemetryPersistenceService;
         private readonly IAiVisionPersistenceService _aiVisionPersistenceService;
+        private readonly IRadarPersistenceService _radarPersistenceService;
         private readonly ILogger<DeviceDataService> _logger;
 
         public DeviceDataService(
@@ -35,6 +37,7 @@ namespace IotDashboard.Api.Services
             IMqttPayloadDecoder mqttPayloadDecoder,
             ITelemetryPersistenceService telemetryPersistenceService,
             IAiVisionPersistenceService aiVisionPersistenceService,
+            IRadarPersistenceService radarPersistenceService,
             ILogger<DeviceDataService> logger)
         {
             _mqttClientService = mqttClientService;
@@ -43,6 +46,7 @@ namespace IotDashboard.Api.Services
             _mqttPayloadDecoder = mqttPayloadDecoder;
             _telemetryPersistenceService = telemetryPersistenceService;
             _aiVisionPersistenceService = aiVisionPersistenceService;
+            _radarPersistenceService = radarPersistenceService;
             _logger = logger;
         }
 
@@ -125,13 +129,44 @@ namespace IotDashboard.Api.Services
 
         private async Task HandleVisionDetectionAsync(MqttMessageReceivedEventArgs eventArgs)
         {
+            if (AiVisionBinaryDecoder.TryDecodeRadar(eventArgs.PayloadBytes, out var radarPacket, out var radarError))
+            {
+                if (radarPacket != null)
+                {
+                    radarPacket.DeviceNumber = eventArgs.DeviceId;
+                    radarPacket.Topic = eventArgs.Topic;
+                    radarPacket.ReceivedAtUtc = eventArgs.ReceivedAt;
+
+                    try
+                    {
+                        await _radarPersistenceService.PersistAsync(
+                            eventArgs.DeviceId,
+                            eventArgs.Topic,
+                            radarPacket,
+                            eventArgs.ReceivedAt);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(
+                            ex,
+                            "Failed to persist Radar packet for device {DeviceId} on topic {Topic}",
+                            eventArgs.DeviceId,
+                            eventArgs.Topic);
+                    }
+
+                    await BroadcastRadarAsync(eventArgs, radarPacket);
+                    return;
+                }
+            }
+
             if (!AiVisionBinaryDecoder.TryDecode(eventArgs.PayloadBytes, out var packet, out var error)
                 || packet == null)
             {
                 _logger.LogWarning(
-                    "Invalid AI Vision binary packet for device {DeviceId} on topic {Topic}: {Error}",
+                    "Invalid AI Vision binary packet for device {DeviceId} on topic {Topic}: Radar={RadarError}, Vision={VisionError}",
                     eventArgs.DeviceId,
                     eventArgs.Topic,
+                    radarError ?? "N/A",
                     error ?? "Unknown error");
                 return;
             }
@@ -154,6 +189,54 @@ namespace IotDashboard.Api.Services
             }
 
             await BroadcastBinaryVisionAsync(eventArgs, packet);
+        }
+
+        private async Task BroadcastRadarAsync(MqttMessageReceivedEventArgs eventArgs, RadarPacket packet)
+        {
+            var radarAOnline = (packet.RadarStatus & 0x01) != 0;
+            var radarBOnline = (packet.RadarStatus & 0x02) != 0;
+            var validTargets = packet.Targets.Where(t => !t.IsEmpty).ToList();
+
+            _logger.LogInformation(
+                "Radar packet. DeviceId={DeviceId}, Topic={Topic}, Sequence={Sequence}, RadarAOnline={RadarAOnline}, RadarBOnline={RadarBOnline}, TargetCount={TargetCount}",
+                eventArgs.DeviceId,
+                eventArgs.Topic,
+                packet.Sequence,
+                radarAOnline,
+                radarBOnline,
+                validTargets.Count);
+
+            var targets = validTargets.Select(t => new
+            {
+                t.RadarId,
+                t.Slot,
+                t.AngleDeg,
+                t.DistanceMm,
+                t.SpeedCmps
+            }).ToList();
+
+            var groupName = $"device-{eventArgs.DeviceId}";
+            await _hubContext.Clients.Group(groupName).SendAsync(
+                "RadarDetectionReceived",
+                new
+                {
+                    DeviceId = eventArgs.DeviceId,
+                    Topic = eventArgs.Topic,
+                    ReceivedAt = eventArgs.ReceivedAt,
+                    PacketSignature = packet.PacketSignature,
+                    ProtocolVersion = packet.ProtocolVersion,
+                    MessageType = packet.MessageType,
+                    RadarStatus = packet.RadarStatus,
+                    Sequence = packet.Sequence,
+                    RadarAOnline = radarAOnline,
+                    RadarBOnline = radarBOnline,
+                    Targets = targets
+                });
+
+            _logger.LogInformation(
+                "Broadcasted Radar message for device {DeviceId} on topic {Topic} to SignalR clients",
+                eventArgs.DeviceId,
+                eventArgs.Topic);
         }
 
         private async Task BroadcastBinaryVisionAsync(MqttMessageReceivedEventArgs eventArgs, AiVisionPacket packet)

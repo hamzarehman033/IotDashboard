@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using IotDashboard.Domain.Entities;
 
 namespace IotDashboard.Api.Services
 {
@@ -65,6 +66,121 @@ namespace IotDashboard.Api.Services
             // Protocol: telecom/{tenant}/{site}/{device}/ai
             return topic.EndsWith("/ai", StringComparison.OrdinalIgnoreCase)
                 || topic.StartsWith("aivision", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool TryDecodeRadar(byte[] payload, out RadarPacket? packet, out string? error)
+        {
+            packet = null;
+            error = null;
+
+            const int RadarPacketSize = 30;
+            if (payload == null || payload.Length != RadarPacketSize)
+            {
+                error = $"Radar payload size invalid. Expected exactly {RadarPacketSize} bytes, got {payload?.Length ?? 0}";
+                return false;
+            }
+
+            var packetSignature = BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(0x00, 2));
+            if (packetSignature != AiVisionPacket.PacketSignatureValue)
+            {
+                error = $"Invalid Radar packet signature 0x{packetSignature:X4}, expected 0x{AiVisionPacket.PacketSignatureValue:X4}";
+                return false;
+            }
+
+            var protocolVersion = payload[0x02];
+            if (protocolVersion != 0x01)
+            {
+                error = $"Unsupported Radar protocol_version {protocolVersion}";
+                return false;
+            }
+
+            var messageType = payload[0x03];
+            if (messageType != 0x03)
+            {
+                error = $"Invalid message_type for radar decoder. Expected 0x03, got 0x{messageType:X2}";
+                return false;
+            }
+
+            var radarStatus = payload[0x04];
+            var reservedBits = radarStatus & 0xFC;
+            if (reservedBits != 0)
+            {
+                error = $"Radar status reserved bits are non-zero: 0x{radarStatus:X2}";
+                return false;
+            }
+
+            var targets = new List<RadarTarget>();
+            for (var i = 0; i < 6; i++)
+            {
+                var radarId = (byte)(i < 3 ? 1 : 2);
+                var slot = (byte)(i % 3 + 1);
+                var offset = 6 + 4 * i;
+
+                var angle = payload[offset];
+                var distance = BinaryPrimitives.ReadUInt16BigEndian(payload.AsSpan(offset + 1, 2));
+                var speed = payload[offset + 3];
+
+                if (angle == 0xFF)
+                {
+                    if (distance != 0xFFFF || speed != 0xFF)
+                    {
+                        error = $"Radar: slot {radarId}/{slot} has empty marker (0xFF) but non-empty other bytes";
+                        return false;
+                    }
+
+                    targets.Add(new RadarTarget
+                    {
+                        RadarId = radarId,
+                        Slot = slot,
+                        AngleDeg = angle,
+                        DistanceMm = distance,
+                        SpeedCmps = speed,
+                        IsEmpty = true
+                    });
+                    continue;
+                }
+
+                if (angle > 180)
+                {
+                    error = $"Radar: slot {radarId}/{slot} angle out of range: {angle}° (max 180°)";
+                    return false;
+                }
+
+                if (distance > 8000)
+                {
+                    error = $"Radar: slot {radarId}/{slot} distance out of range: {distance}mm (max 8000mm)";
+                    return false;
+                }
+
+                var sensorBit = (byte)(1 << (radarId - 1));
+                if ((radarStatus & sensorBit) == 0)
+                {
+                    error = $"Radar: slot {radarId}/{slot} has valid target but sensor {radarId} status bit is not set";
+                    return false;
+                }
+
+                targets.Add(new RadarTarget
+                {
+                    RadarId = radarId,
+                    Slot = slot,
+                    AngleDeg = angle,
+                    DistanceMm = distance,
+                    SpeedCmps = speed,
+                    IsEmpty = false
+                });
+            }
+
+            packet = new RadarPacket
+            {
+                PacketSignature = packetSignature,
+                ProtocolVersion = protocolVersion,
+                MessageType = messageType,
+                RadarStatus = radarStatus,
+                Sequence = payload[0x05],
+                Targets = targets
+            };
+
+            return true;
         }
 
         public static bool TryDecode(byte[] payload, out AiVisionPacket? packet, out string? error)

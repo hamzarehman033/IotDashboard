@@ -340,6 +340,7 @@ namespace IotDashboard.Infrastructure.Migrations
 
                     b.Property<List<CameraItem>>("Cameras")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("jsonb")
                         .HasDefaultValueSql("'[]'::jsonb");
 
@@ -763,6 +764,85 @@ namespace IotDashboard.Infrastructure.Migrations
                             Order = 3,
                             Value = "Expired"
                         });
+                });
+
+            modelBuilder.Entity("IotDashboard.Domain.Entities.RadarPacket", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("DeviceNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<byte>("MessageType")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("PacketSignature")
+                        .HasColumnType("integer");
+
+                    b.Property<byte>("ProtocolVersion")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte>("RadarStatus")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("ReceivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte>("Sequence")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceNumber", "ReceivedAtUtc");
+
+                    b.HasIndex("DeviceNumber", "Sequence");
+
+                    b.ToTable("RadarPackets", (string)null);
+                });
+
+            modelBuilder.Entity("IotDashboard.Domain.Entities.RadarTarget", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<byte>("AngleDeg")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("DistanceMm")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsEmpty")
+                        .HasColumnType("boolean");
+
+                    b.Property<byte>("RadarId")
+                        .HasColumnType("smallint");
+
+                    b.Property<long>("RadarPacketId")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte>("Slot")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte>("SpeedCmps")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RadarPacketId", "RadarId", "Slot");
+
+                    b.ToTable("RadarTargets", (string)null);
                 });
 
             modelBuilder.Entity("IotDashboard.Domain.Entities.Role", b =>
@@ -1811,6 +1891,17 @@ namespace IotDashboard.Infrastructure.Migrations
                     b.Navigation("Parent");
                 });
 
+            modelBuilder.Entity("IotDashboard.Domain.Entities.RadarTarget", b =>
+                {
+                    b.HasOne("IotDashboard.Domain.Entities.RadarPacket", "RadarPacket")
+                        .WithMany("Targets")
+                        .HasForeignKey("RadarPacketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RadarPacket");
+                });
+
             modelBuilder.Entity("IotDashboard.Domain.Entities.Subscription", b =>
                 {
                     b.HasOne("IotDashboard.Domain.Entities.Customer", "Customer")
@@ -1866,6 +1957,11 @@ namespace IotDashboard.Infrastructure.Migrations
             modelBuilder.Entity("IotDashboard.Domain.Entities.Location", b =>
                 {
                     b.Navigation("Children");
+                });
+
+            modelBuilder.Entity("IotDashboard.Domain.Entities.RadarPacket", b =>
+                {
+                    b.Navigation("Targets");
                 });
 
             modelBuilder.Entity("IotDashboard.Domain.Entities.Tenant", b =>

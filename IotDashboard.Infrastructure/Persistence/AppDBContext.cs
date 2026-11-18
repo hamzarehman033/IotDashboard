@@ -293,6 +293,31 @@ namespace IotDashboard.Infrastructure.Persistence
                 entity.HasIndex(x => new { x.DeviceNumber, x.MessageType, x.ReceivedAtUtc });
                 entity.HasIndex(x => new { x.DeviceNumber, x.MessageIdHash, x.PacketSequence }).IsUnique();
             });
+
+            modelBuilder.Entity<RadarPacket>(entity =>
+            {
+                entity.ToTable("RadarPackets").HasKey(x => x.Id);
+                entity.Property(x => x.Topic).HasMaxLength(255).IsRequired();
+                entity.Property(x => x.ReceivedAtUtc).IsRequired();
+                entity.HasMany(x => x.Targets)
+                    .WithOne(x => x.RadarPacket)
+                    .HasForeignKey(x => x.RadarPacketId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(x => new { x.DeviceNumber, x.ReceivedAtUtc });
+                entity.HasIndex(x => new { x.DeviceNumber, x.Sequence });
+            });
+
+            modelBuilder.Entity<RadarTarget>(entity =>
+            {
+                entity.ToTable("RadarTargets").HasKey(x => x.Id);
+                entity.Property(x => x.RadarId).IsRequired();
+                entity.Property(x => x.Slot).IsRequired();
+                entity.Property(x => x.AngleDeg).IsRequired();
+                entity.Property(x => x.DistanceMm).IsRequired();
+                entity.Property(x => x.SpeedCmps).IsRequired();
+                entity.Property(x => x.IsEmpty).IsRequired();
+                entity.HasIndex(x => new { x.RadarPacketId, x.RadarId, x.Slot });
+            });
         }
 
         public DbSet<Weather> Weathers { get; set; }
@@ -309,6 +334,8 @@ namespace IotDashboard.Infrastructure.Persistence
         public DbSet<TelecomTelemetryPacket> TelecomTelemetryPackets { get; set; }
         public DbSet<DeviceTelemetryLatest> DeviceTelemetryLatest { get; set; }
         public DbSet<AiVisionPacket> AiVisionPackets { get; set; }
+        public DbSet<RadarPacket> RadarPackets { get; set; }
+        public DbSet<RadarTarget> RadarTargets { get; set; }
 
         public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
         {
