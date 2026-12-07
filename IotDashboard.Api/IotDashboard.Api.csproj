@@ -8,6 +8,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
 		<PackageReference Include="ClosedXML" Version="0.104.2" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="7.0.15">
 			<PrivateAssets>all</PrivateAssets>
