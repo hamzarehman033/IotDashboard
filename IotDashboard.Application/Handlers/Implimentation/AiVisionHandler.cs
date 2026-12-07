@@ -95,6 +95,65 @@ namespace IotDashboard.Application.Handlers.Implimentation
             };
         }
 
+        private const byte AlertSnapshotMessageType = 1;
+        private const byte RestrictedZoneEventType = 2;
+        private const byte TeamActivityEventType = 3;
+
+        public async Task<Response<List<AiVisionEventSummaryVM>>> GetEventSummaryAsync(
+            string? timeSpan,
+            CancellationToken cancellationToken = default)
+        {
+            var nowUtc = DateTime.UtcNow;
+            var fromUtc = ResolveFromUtc(timeSpan, nowUtc);
+
+            // Devices are filtered to the current customer by the global query filter.
+            var deviceIds = await _dbContext.Devices
+                .AsNoTracking()
+                .Where(x => x.IsActive && x.AiEhsInstalled)
+                .Select(x => (int)x.Id)
+                .ToListAsync(cancellationToken);
+
+            var groups = await _dbContext.AiVisionPackets
+                .AsNoTracking()
+                .Where(x => deviceIds.Contains(x.DeviceNumber)
+                    && x.MessageType == AlertSnapshotMessageType
+                    && (x.EventType == RestrictedZoneEventType || x.EventType == TeamActivityEventType)
+                    && x.ReceivedAtUtc >= fromUtc
+                    && x.ReceivedAtUtc <= nowUtc)
+                .GroupBy(x => new { x.DeviceNumber, x.EventType })
+                .Select(g => new
+                {
+                    g.Key.DeviceNumber,
+                    g.Key.EventType,
+                    Count = g.Count(),
+                    LastAtUtc = g.Max(x => x.ReceivedAtUtc)
+                })
+                .ToListAsync(cancellationToken);
+
+            var data = groups
+                .GroupBy(x => x.DeviceNumber)
+                .Select(device =>
+                {
+                    var zone = device.FirstOrDefault(x => x.EventType == RestrictedZoneEventType);
+                    var team = device.FirstOrDefault(x => x.EventType == TeamActivityEventType);
+                    return new AiVisionEventSummaryVM
+                    {
+                        DeviceId = device.Key,
+                        RestrictedZoneCount = zone?.Count ?? 0,
+                        TeamActivityCount = team?.Count ?? 0,
+                        LastRestrictedZoneAtUtc = zone?.LastAtUtc,
+                        LastTeamActivityAtUtc = team?.LastAtUtc
+                    };
+                })
+                .ToList();
+
+            return new Response<List<AiVisionEventSummaryVM>>
+            {
+                Status = "Success",
+                Data = data
+            };
+        }
+
         private static DateTime ResolveFromUtc(string? timeSpan, DateTime nowUtc)
         {
             var span = timeSpan?.Trim().ToLowerInvariant();
