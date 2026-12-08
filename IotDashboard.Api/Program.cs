@@ -60,9 +60,6 @@ builder.Services.AddScoped<IDeviceDataService, DeviceDataService>();
 builder.Services.AddSingleton<IActivityDeviceNotifier, ActivityDeviceNotifier>();
 builder.Services.Configure<TelemetryRetentionOptions>(
     builder.Configuration.GetSection(TelemetryRetentionOptions.SectionName));
-builder.Services.Configure<CameraRecordingOptions>(
-    builder.Configuration.GetSection(CameraRecordingOptions.SectionName));
-builder.Services.AddScoped<ICameraRecordingService, CameraRecordingService>();
 builder.Services.AddHttpClient<IChatService, ChatService>((sp, client) =>
 {
     var foundry = sp.GetRequiredService<IOptions<FoundryConfigs>>().Value;
