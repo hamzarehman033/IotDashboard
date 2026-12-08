@@ -35,6 +35,15 @@ namespace IotDashboard.Api.Controllers
             return res.ToResponse();
         }
 
+        [HttpGet("event-summary")]
+        public async Task<IActionResult> GetEventSummary(
+            [FromQuery] string? timeSpan = "1d",
+            CancellationToken cancellationToken = default)
+        {
+            var res = await _aiVisionHandler.GetEventSummaryAsync(timeSpan, cancellationToken);
+            return res.ToResponse();
+        }
+
         [HttpGet("packet/{id:long}/vision-packet-details")]
         public async Task<IActionResult> GetVisionPacketDetails(
             long id,
