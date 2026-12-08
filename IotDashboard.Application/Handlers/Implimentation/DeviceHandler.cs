@@ -168,6 +168,21 @@ namespace IotDashboard.Application.Handlers.Implimentation
                 return ErrorResponse("X-Customer-Id header is required");
             }
 
+            model.MqttHost = NormalizeMqttHost(model.MqttHost);
+
+            // Deleted sites are soft-deleted but still hold their code in the unique index.
+            var codeTaken = await _dbContext.Set<Device>().AnyAsync(x => x.Code == model.Code);
+            if (codeTaken)
+            {
+                return ErrorResponse($"Site code '{model.Code}' is already in use (it may belong to a deleted site)");
+            }
+
+            if (!string.IsNullOrWhiteSpace(model.MqttClientId)
+                && await _deviceRepository.GetAllAsync().AnyAsync(x => x.MqttClientId == model.MqttClientId))
+            {
+                return ErrorResponse("MqttClientId is already in use by another device");
+            }
+
             var response = await base.CreateAsync(model);
             if (response.Data == null)
             {
@@ -177,6 +192,7 @@ namespace IotDashboard.Application.Handlers.Implimentation
             var syncResult = await SyncDeviceTenantsAsync(response.Data.Id, model.TenantIds);
             if (!string.IsNullOrEmpty(syncResult))
             {
+                await RemoveCreatedDeviceAsync(response.Data.Id);
                 return ErrorResponse(syncResult);
             }
 
@@ -185,10 +201,40 @@ namespace IotDashboard.Application.Handlers.Implimentation
             var mqttError = await SyncMqttAsync(response.Data.Id);
             if (mqttError != null)
             {
+                // Don't keep a half-created site, so the user can fix the form and retry.
+                await RemoveCreatedDeviceAsync(response.Data.Id);
                 return ErrorResponse(mqttError);
             }
 
             return response;
+        }
+
+        private async Task RemoveCreatedDeviceAsync(long deviceId)
+        {
+            _dbContext.ChangeTracker.Clear();
+            // Hard delete; DeviceTenants rows cascade.
+            await _dbContext.Set<Device>()
+                .IgnoreQueryFilters()
+                .Where(x => x.Id == deviceId)
+                .ExecuteDeleteAsync();
+        }
+
+        // Brokers expect a bare host; strip schemes like http:// or mqtt:// and trailing slashes.
+        private static string? NormalizeMqttHost(string? host)
+        {
+            if (string.IsNullOrWhiteSpace(host)) return host;
+
+            var value = host.Trim();
+            var schemeEnd = value.IndexOf("://", StringComparison.Ordinal);
+            if (schemeEnd >= 0)
+            {
+                var scheme = value[..schemeEnd].ToLowerInvariant();
+                if (scheme is "http" or "https" or "mqtt" or "mqtts" or "tcp" or "ssl")
+                {
+                    value = value[(schemeEnd + 3)..];
+                }
+            }
+            return value.TrimEnd('/');
         }
 
         public override async Task<Response<DeviceVM>> UpdateAsync(long id, DeviceVM model)
@@ -212,6 +258,7 @@ namespace IotDashboard.Application.Handlers.Implimentation
                 return ErrorResponse("MqttClientId is already in use by another device");
             }
 
+            model.MqttHost = NormalizeMqttHost(model.MqttHost);
             var updateModel = _mapper.Map<DeviceUpdateVM>(model);
             _mapper.Map(updateModel, device);
             device.IsActive = true;
