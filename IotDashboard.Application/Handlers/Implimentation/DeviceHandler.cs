@@ -560,7 +560,6 @@ namespace IotDashboard.Application.Handlers.Implimentation
                 return ErrorResponse<bool>("Device command could not be published. Check the MQTT connection and broker permissions");
             }
 
-            _logger.LogInformation("Published device command for target {TargetId}, action {Action}, device {DeviceId}, request {RequestId}", targetId, action, deviceId, requestId);
             return new Response<bool>
             {
                 Status = _success,

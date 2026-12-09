@@ -67,11 +67,6 @@ namespace IotDashboard.Api.Services
             try
             {
                 await dbContext.SaveChangesAsync(cancellationToken);
-                _logger.LogInformation(
-                    "Radar packet persisted. DeviceNumber={DeviceNumber}, Sequence={Sequence}, TargetCount={TargetCount}",
-                    deviceNumber,
-                    packet.Sequence,
-                    packet.Targets.Count(t => !t.IsEmpty));
             }
             catch (Exception ex)
             {

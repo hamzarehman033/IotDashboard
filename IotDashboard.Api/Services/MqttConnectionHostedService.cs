@@ -27,8 +27,6 @@ namespace IotDashboard.Api.Services
 
         public async Task StartAsync(CancellationToken cancellationToken)
         {
-            _logger.LogInformation("MQTT startup: auto-subscribing configured devices...");
-
             try
             {
                 using var scope = _serviceProvider.CreateScope();
@@ -81,11 +79,6 @@ namespace IotDashboard.Api.Services
                         await mqttClientService.SubscribeToTopicsAsync((int)device.Id, topics.ToArray());
                         subscribed++;
 
-                        _logger.LogInformation(
-                            "MQTT subscribed device {DeviceId} ({DeviceName}) to {TopicCount} topic(s)",
-                            device.Id,
-                            device.Name,
-                            topics.Count);
                     }
                     catch (Exception ex)
                     {
@@ -98,12 +91,6 @@ namespace IotDashboard.Api.Services
                     }
                 }
 
-                _logger.LogInformation(
-                    "MQTT startup complete. Subscribed={Subscribed}, Skipped={Skipped}, Failed={Failed}, Candidates={Candidates}",
-                    subscribed,
-                    skipped,
-                    failed,
-                    devices.Count);
             }
             catch (Exception ex)
             {
@@ -113,14 +100,11 @@ namespace IotDashboard.Api.Services
 
         public async Task StopAsync(CancellationToken cancellationToken)
         {
-            _logger.LogInformation("MQTT Connection Hosted Service stopping...");
-
             try
             {
                 using var scope = _serviceProvider.CreateScope();
                 var mqttClientService = scope.ServiceProvider.GetRequiredService<IMqttClientService>();
                 await mqttClientService.DisconnectAllAsync();
-                _logger.LogInformation("All MQTT devices disconnected");
             }
             catch (Exception ex)
             {

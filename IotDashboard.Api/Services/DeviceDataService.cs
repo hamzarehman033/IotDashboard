@@ -72,7 +72,6 @@ namespace IotDashboard.Api.Services
                 }
             });
 
-            _logger.LogInformation("DeviceDataService initialized with MQTT and SignalR integration");
             await Task.CompletedTask;
         }
 
@@ -117,14 +116,6 @@ namespace IotDashboard.Api.Services
                     ReceivedAt = eventArgs.ReceivedAt
                 });
 
-            if (decodedPayload.TelemetryPacket != null)
-            {
-                _logger.LogInformation(
-                    $"Decoded telecom telemetry for device {eventArgs.DeviceId} on topic {eventArgs.Topic}: {JsonSerializer.Serialize(decodedPayload.TelemetryPacket)}");
-            }
-
-            _logger.LogInformation(
-                $"Broadcasted device {eventArgs.DeviceId} data to SignalR clients on topic {eventArgs.Topic}");
         }
 
         private async Task HandleVisionDetectionAsync(MqttMessageReceivedEventArgs eventArgs)
@@ -197,15 +188,6 @@ namespace IotDashboard.Api.Services
             var radarBOnline = (packet.RadarStatus & 0x02) != 0;
             var validTargets = packet.Targets.Where(t => !t.IsEmpty).ToList();
 
-            _logger.LogInformation(
-                "Radar packet. DeviceId={DeviceId}, Topic={Topic}, Sequence={Sequence}, RadarAOnline={RadarAOnline}, RadarBOnline={RadarBOnline}, TargetCount={TargetCount}",
-                eventArgs.DeviceId,
-                eventArgs.Topic,
-                packet.Sequence,
-                radarAOnline,
-                radarBOnline,
-                validTargets.Count);
-
             var targets = validTargets.Select(t => new
             {
                 t.RadarId,
@@ -233,29 +215,10 @@ namespace IotDashboard.Api.Services
                     Targets = targets
                 });
 
-            _logger.LogInformation(
-                "Broadcasted Radar message for device {DeviceId} on topic {Topic} to SignalR clients",
-                eventArgs.DeviceId,
-                eventArgs.Topic);
         }
 
         private async Task BroadcastBinaryVisionAsync(MqttMessageReceivedEventArgs eventArgs, AiVisionPacket packet)
         {
-            _logger.LogInformation(
-                "AI Vision binary packet. DeviceId={DeviceId}, Topic={Topic}, MessageType={MessageType}, EventType={EventType}, Severity={Severity}, ConfidenceRaw={ConfidenceRaw}, CameraId={CameraId}, ActivityZone={ActivityZone}, EhsCodes=[{EhsCodes}], Image={Width}x{Height} ({ByteSize} bytes)",
-                eventArgs.DeviceId,
-                eventArgs.Topic,
-                packet.MessageType,
-                packet.EventType,
-                packet.Severity,
-                packet.ConfidenceRaw,
-                packet.CameraId,
-                packet.ActivityZone,
-                string.Join(",", packet.EhsCodes),
-                packet.ImageWidth,
-                packet.ImageHeight,
-                packet.ImageSizeBytes);
-
             object? image = null;
             if (packet.ImageBytes.Length > 0)
             {
@@ -322,11 +285,6 @@ namespace IotDashboard.Api.Services
                     Image = image
                 });
 
-            _logger.LogInformation(
-                "Broadcasted AI Vision message_type={MessageType} for device {DeviceId} on topic {Topic} to SignalR clients",
-                packet.MessageType,
-                eventArgs.DeviceId,
-                eventArgs.Topic);
         }
     }
 }

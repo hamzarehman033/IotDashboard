@@ -57,11 +57,6 @@ namespace IotDashboard.Api.Services
             try
             {
                 await dbContext.SaveChangesAsync(cancellationToken);
-                _logger.LogInformation(
-                    "AI Vision packet persisted. DeviceNumber={DeviceNumber}, MessageType={MessageType}, PacketSequence={PacketSequence}",
-                    deviceNumber,
-                    packet.MessageType,
-                    packet.PacketSequence);
             }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             {

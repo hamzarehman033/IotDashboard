@@ -129,10 +129,6 @@ namespace IotDashboard.Api.Services
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation(
-                "Telemetry persisted for TenantId {TenantId}, DeviceId {DeviceId}",
-                ids.TenantId,
-                ids.DeviceId);
         }
 
         public async Task<LatestDeviceTelemetryStatusDto?> GetLatestByDeviceAsync(string deviceId, CancellationToken cancellationToken = default)

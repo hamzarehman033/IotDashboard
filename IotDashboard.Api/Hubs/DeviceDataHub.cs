@@ -23,13 +23,11 @@ namespace IotDashboard.Api.Hubs
 
         public override async Task OnConnectedAsync()
         {
-            _logger.LogInformation($"Client connected to DeviceDataHub: {Context.ConnectionId}");
             await base.OnConnectedAsync();
         }
 
         public override async Task OnDisconnectedAsync(Exception? exception)
         {
-            _logger.LogInformation($"Client disconnected from DeviceDataHub: {Context.ConnectionId}");
             if (exception != null)
             {
                 _logger.LogError(exception, "Disconnection error");
@@ -44,8 +42,6 @@ namespace IotDashboard.Api.Hubs
         {
             var groupName = $"device-{deviceId}";
             await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
-            _logger.LogInformation($"Client {Context.ConnectionId} subscribed to device {deviceId}");
-
             var cached = _deviceDataCache.GetDeviceData(deviceId);
             if (cached != null && DateTime.UtcNow - cached.ReceivedAt <= SnapshotMaxAge)
             {
@@ -63,10 +59,6 @@ namespace IotDashboard.Api.Hubs
                         ReceivedAt = cached.ReceivedAt
                     });
 
-                _logger.LogInformation(
-                    "Sent cached DeviceDataReceived snapshot to {ConnectionId} for device {DeviceId}",
-                    Context.ConnectionId,
-                    deviceId);
             }
 
             await Clients.Caller.SendAsync("SubscribeConfirmed", new { DeviceId = deviceId });
@@ -79,7 +71,6 @@ namespace IotDashboard.Api.Hubs
         {
             var groupName = $"device-{deviceId}";
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
-            _logger.LogInformation($"Client {Context.ConnectionId} unsubscribed from device {deviceId}");
         }
     }
 }

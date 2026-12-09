@@ -252,9 +252,6 @@ namespace IotDashboard.Api.Services
                     if (attempt > 0)
                     {
                         var delayMs = 400 * (1 << (attempt - 1)) + Random.Shared.Next(0, 250);
-                        _logger.LogInformation(
-                            "Retrying Foundry model {Model} (attempt {Attempt})",
-                            model, attempt + 1);
                         await Task.Delay(delayMs, ct);
                     }
 

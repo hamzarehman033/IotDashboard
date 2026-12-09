@@ -27,13 +27,11 @@ namespace IotDashboard.Api.Hubs
                 await SubscribeToDevice(deviceId);
             }
 
-            _logger.LogInformation("Device connected to ActivityHub: {ConnectionId}", Context.ConnectionId);
             await base.OnConnectedAsync();
         }
 
         public override async Task OnDisconnectedAsync(Exception? exception)
         {
-            _logger.LogInformation("Device disconnected from ActivityHub: {ConnectionId}", Context.ConnectionId);
             await base.OnDisconnectedAsync(exception);
         }
 
@@ -41,20 +39,12 @@ namespace IotDashboard.Api.Hubs
         {
             await EnsureDeviceAsync(deviceId);
             await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(deviceId));
-            _logger.LogInformation(
-                "Connection {ConnectionId} subscribed to activity device {DeviceId}",
-                Context.ConnectionId,
-                deviceId);
             await Clients.Caller.SendAsync("SubscribeConfirmed", new { deviceId });
         }
 
         public async Task UnsubscribeFromDevice(long deviceId)
         {
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, GroupName(deviceId));
-            _logger.LogInformation(
-                "Connection {ConnectionId} unsubscribed from activity device {DeviceId}",
-                Context.ConnectionId,
-                deviceId);
         }
 
         private async Task EnsureDeviceAsync(long deviceId)

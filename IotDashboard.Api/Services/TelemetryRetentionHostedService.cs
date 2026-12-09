@@ -22,8 +22,6 @@ namespace IotDashboard.Api.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            _logger.LogInformation("Telemetry retention service started.");
-
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -50,7 +48,6 @@ namespace IotDashboard.Api.Services
                 }
             }
 
-            _logger.LogInformation("Telemetry retention service stopped.");
         }
 
         private async Task PurgeExpiredPacketsAsync(CancellationToken cancellationToken)
@@ -59,11 +56,6 @@ namespace IotDashboard.Api.Services
             var retentionMonths = Math.Max(1, options.RetentionMonths);
             var batchSize = Math.Max(1, options.BatchSize);
             var cutoffUtc = DateTime.UtcNow.AddMonths(-retentionMonths);
-
-            _logger.LogInformation(
-                "Purging TelecomTelemetryPackets older than {CutoffUtc:o} (retention {RetentionMonths} months).",
-                cutoffUtc,
-                retentionMonths);
 
             var totalDeleted = 0;
 
@@ -97,9 +89,6 @@ namespace IotDashboard.Api.Services
                 }
             }
 
-            _logger.LogInformation(
-                "Telemetry retention purge completed. Deleted {DeletedCount} TelecomTelemetryPackets.",
-                totalDeleted);
         }
     }
 }

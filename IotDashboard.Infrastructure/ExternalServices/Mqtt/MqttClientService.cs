@@ -35,7 +35,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
                 // Check if already connected
                 if (_deviceClients.ContainsKey(deviceId) && _deviceClients[deviceId].IsConnected)
                 {
-                    _logger.LogInformation($"Device {deviceId} is already connected to MQTT broker");
                     return;
                 }
 
@@ -93,8 +92,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
                             await _messageReceivedCallback(eventArgs);
                         }
 
-                        _logger.LogInformation(
-                            $"Message received from device {deviceId} on topic '{topic}' with {payloadBytes.Length} bytes");
                     }
                     catch (Exception ex)
                     {
@@ -121,8 +118,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
 
                 _deviceClients[deviceId] = mqttClient;
 
-                _logger.LogInformation(
-                    $"Device {deviceId} successfully connected to MQTT broker at {host}:{port}");
             }
             catch (Exception ex)
             {
@@ -164,8 +159,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
 
                 await client.SubscribeAsync(subscribeOptions.Build());
 
-                _logger.LogInformation(
-                    $"Device {deviceId} subscribed to topics: {string.Join(", ", topics)}");
             }
             catch (Exception ex)
             {
@@ -207,8 +200,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
 
                 await client.UnsubscribeAsync(unsubscribeOptions.Build());
 
-                _logger.LogInformation(
-                    $"Device {deviceId} unsubscribed from topics: {string.Join(", ", topics)}");
             }
             catch (Exception ex)
             {
@@ -238,7 +229,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
                 throw new InvalidOperationException("MQTT broker rejected the device command");
             }
 
-            _logger.LogInformation("MQTT command published for device {DeviceId} on topic {Topic}", deviceId, topic);
         }
 
         public async Task DisconnectAsync(int deviceId)
@@ -261,7 +251,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
                 client.Dispose();
                 _deviceClients.Remove(deviceId);
 
-                _logger.LogInformation($"Device {deviceId} disconnected from MQTT broker");
             }
             catch (Exception ex)
             {
@@ -278,7 +267,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
                 await DisconnectAsync(deviceId);
             }
 
-            _logger.LogInformation("All MQTT devices disconnected");
         }
 
         public bool IsConnected(int deviceId)
@@ -294,7 +282,6 @@ namespace IotDashboard.Infrastructure.ExternalServices.Mqtt
         public void RegisterMessageReceivedCallback(Func<MqttMessageReceivedEventArgs, Task> callback)
         {
             _messageReceivedCallback = callback;
-            _logger.LogInformation("Message received callback registered");
         }
 
         private static string NormalizeIncomingPayload(byte[] payloadBytes)
