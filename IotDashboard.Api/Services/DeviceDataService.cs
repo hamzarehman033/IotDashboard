@@ -46,7 +46,6 @@ namespace IotDashboard.Api.Services
             _mqttPayloadDecoder = mqttPayloadDecoder;
             _telemetryPersistenceService = telemetryPersistenceService;
             _aiVisionPersistenceService = aiVisionPersistenceService;
-            _radarPersistenceService = radarPersistenceService;
             _logger = logger;
         }
 
@@ -127,23 +126,6 @@ namespace IotDashboard.Api.Services
                     radarPacket.DeviceNumber = eventArgs.DeviceId;
                     radarPacket.Topic = eventArgs.Topic;
                     radarPacket.ReceivedAtUtc = eventArgs.ReceivedAt;
-
-                    try
-                    {
-                        await _radarPersistenceService.PersistAsync(
-                            eventArgs.DeviceId,
-                            eventArgs.Topic,
-                            radarPacket,
-                            eventArgs.ReceivedAt);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(
-                            ex,
-                            "Failed to persist Radar packet for device {DeviceId} on topic {Topic}",
-                            eventArgs.DeviceId,
-                            eventArgs.Topic);
-                    }
 
                     await BroadcastRadarAsync(eventArgs, radarPacket);
                     return;
