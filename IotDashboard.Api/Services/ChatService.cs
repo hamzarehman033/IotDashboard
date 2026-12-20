@@ -100,6 +100,15 @@ namespace IotDashboard.Api.Services
 
             try
             {
+                if (LooksLikeOnlineCountQuestion(message))
+                {
+                    var countResult = await GetOnlineDeviceCountAsync(ct);
+                    if (TryFormatOnlineCountAnswer(countResult, message, out var answer, out var error))
+                        return Ok(answer);
+
+                    return Fail(error);
+                }
+
                 var first = await CallLlmAsync(messages, includeTools: useTools, ct);
                 if (!first.Ok)
                     return Fail(first.Error!);
@@ -469,22 +478,16 @@ namespace IotDashboard.Api.Services
             var total = customerDevices.Count;
             var now = DateTime.UtcNow;
             var cutoff = now - OfflineAfterNoPacket;
-
-            var codeKeys = customerDevices
-                .SelectMany(d => new[] { d.Id.ToString(), d.Code })
-                .Where(x => !string.IsNullOrWhiteSpace(x))
-                .Distinct()
-                .ToList();
-
-            var latestByKey = await _db.DeviceTelemetryLatest
-                .AsNoTracking()
-                .Where(x => codeKeys.Contains(x.DeviceId))
-                .Select(x => new { x.DeviceId, x.ReceivedAtUtc })
-                .ToListAsync(ct);
-
-            var latestByDeviceKey = latestByKey
-                .GroupBy(x => x.DeviceId)
-                .ToDictionary(g => g.Key, g => g.Max(x => x.ReceivedAtUtc));
+            var deviceIds = customerDevices.Select(x => checked((int)x.Id)).ToArray();
+            // Persisted packet DeviceNumber is assigned from the registered internal device ID.
+            var latestByDeviceId = deviceIds.Length == 0
+                ? new Dictionary<int, DateTime>()
+                : await _db.TelecomTelemetryPackets
+                    .AsNoTracking()
+                    .Where(x => deviceIds.Contains(x.DeviceNumber) && x.ReceivedAtUtc >= cutoff)
+                    .GroupBy(x => x.DeviceNumber)
+                    .Select(g => new { DeviceId = g.Key, ReceivedAtUtc = g.Max(x => x.ReceivedAtUtc) })
+                    .ToDictionaryAsync(x => x.DeviceId, x => x.ReceivedAtUtc, ct);
 
             var liveCache = _deviceDataCache.GetAllDeviceData();
 
@@ -493,7 +496,10 @@ namespace IotDashboard.Api.Services
 
             foreach (var device in customerDevices)
             {
-                var lastPacketAt = GetLastPacketUtc(device.Id, device.Code, liveCache, latestByDeviceKey);
+                var lastPacketAt = GetLastPacketUtc(
+                    checked((int)device.Id),
+                    liveCache,
+                    latestByDeviceId);
                 var isOnline = lastPacketAt.HasValue && lastPacketAt.Value >= cutoff;
 
                 if (isOnline)
@@ -523,23 +529,17 @@ namespace IotDashboard.Api.Services
         }
 
         private static DateTime? GetLastPacketUtc(
-            long deviceId,
-            string code,
+            int deviceId,
             Dictionary<int, DeviceDataPoint> liveCache,
-            Dictionary<string, DateTime> latestByDeviceKey)
+            Dictionary<int, DateTime> latestByDeviceId)
         {
             DateTime? last = null;
 
-            if (liveCache.TryGetValue((int)deviceId, out var cached))
+            if (liveCache.TryGetValue(deviceId, out var cached))
                 last = cached.ReceivedAt;
 
-            foreach (var key in new[] { deviceId.ToString(), code })
-            {
-                if (string.IsNullOrWhiteSpace(key))
-                    continue;
-                if (latestByDeviceKey.TryGetValue(key, out var dbAt) && (!last.HasValue || dbAt > last.Value))
-                    last = dbAt;
-            }
+            if (latestByDeviceId.TryGetValue(deviceId, out var dbAt) && (!last.HasValue || dbAt > last.Value))
+                last = dbAt;
 
             return last;
         }
@@ -717,6 +717,47 @@ namespace IotDashboard.Api.Services
                 || m.Contains("activit")
                 || m.Contains("scheduled today")
                 || m.Contains("devices are");
+        }
+
+        private static bool LooksLikeOnlineCountQuestion(string message)
+        {
+            var asksForCount = message.Contains("how many", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("count", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("number of", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("total", StringComparison.OrdinalIgnoreCase);
+            var asksForList = message.Contains("which", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("list", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("names", StringComparison.OrdinalIgnoreCase);
+
+            return asksForCount &&
+                !asksForList &&
+                (message.Contains("online", StringComparison.OrdinalIgnoreCase) ||
+                 message.Contains("offline", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool TryFormatOnlineCountAnswer(
+            string toolResult,
+            string message,
+            out string answer,
+            out string error)
+        {
+            answer = string.Empty;
+            error = string.Empty;
+            using var document = JsonDocument.Parse(toolResult);
+            var root = document.RootElement;
+            if (root.TryGetProperty("error", out var errorElement))
+            {
+                error = errorElement.GetString() ?? "Unable to retrieve online/offline device counts.";
+                return false;
+            }
+
+            var online = root.GetProperty("onlineDevices").GetInt32();
+            var offline = root.GetProperty("offlineDevices").GetInt32();
+            var total = root.GetProperty("totalDevices").GetInt32();
+            var noun = message.Contains("site", StringComparison.OrdinalIgnoreCase) ? "sites" : "devices";
+
+            answer = $"Online: {online} {noun}. Offline: {offline} {noun}. Total: {total} {noun}.";
+            return true;
         }
 
         private static bool LooksLikeToolJson(string? text)
