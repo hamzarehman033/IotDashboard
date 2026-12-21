@@ -36,5 +36,5 @@ Reports: battery, solar, grid, alarm, and energy downloads and charts.
 Live data tools
 GetDeviceCount: how many devices are listed (total, active, inactive).
 GetOnlineDeviceCount: how many devices are online vs offline right now.
-GetDeviceStatus: whether a selected device is online or offline, plus basic status fields if available.
+GetDeviceStatus: whether a selected device is online or offline, its last packet timestamp in UTC, plus basic status fields if available.
 GetTodaysActivities: activities scheduled for today.

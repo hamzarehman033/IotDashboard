@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -130,6 +131,25 @@ namespace IotDashboard.Api.Services
 
                     var call = first.ToolCalls[0];
                     var toolName = call.Function?.Name;
+                    if (LooksLikeLastPacketQuestion(message))
+                    {
+                        if (first.ToolCalls.Count != 1 ||
+                            !string.Equals(toolName, "GetDeviceStatus", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return Fail("I couldn't identify the device. Please ask using its device name or code.");
+                        }
+
+                        var statusResult = await ExecuteToolAsync(
+                            toolName,
+                            call.Function?.Arguments,
+                            request,
+                            ct);
+                        if (TryFormatLastPacketAnswer(statusResult, out var answer, out var error))
+                            return Ok(answer);
+
+                        return Fail(error);
+                    }
+
                     if (!ChatTools.IsKnown(toolName))
                     {
                         // Invented tool (e.g. GetApplicationDescription) — answer from FAQ without tools.
@@ -182,6 +202,9 @@ namespace IotDashboard.Api.Services
                     return Ok(ToPlainText(second.Content));
                 }
 
+                if (LooksLikeLastPacketQuestion(message))
+                    return Fail("I couldn't identify the device. Please ask using its device name or code.");
+
                 if (string.IsNullOrWhiteSpace(first.Content) || LooksLikeToolJson(first.Content))
                 {
                     if (useTools)
@@ -210,7 +233,7 @@ namespace IotDashboard.Api.Services
             {
                 contextHint =
                     $"\nSelected device context: id={request.DeviceId?.ToString() ?? "none"}, name={request.DeviceName ?? "none"}. " +
-                    "Use this when calling GetDeviceStatus if the user asks about a device status.\n";
+                    "Use this when calling GetDeviceStatus unless the user explicitly names another device.\n";
             }
 
             return new List<LlmMessage>
@@ -224,8 +247,9 @@ namespace IotDashboard.Api.Services
                         "For live data only, call exactly one tool from the provided tool list.\n" +
                         "Never invent tool names. Never write tool calls as JSON text in your reply.\n" +
                         "Never invent numbers or status. If a device-specific question has no device selected, ask the user to select a device.\n" +
+                        "For last-packet questions, use GetDeviceStatus for the named or selected device and report lastPacketAtUtc in UTC. If it is null, say no packet timestamp is available.\n" +
                         "For device status answers: say the device name, whether it is online or offline, and key fields if present. " +
-                        "Do not mention a 10-minute window, online window, Active flag, isActive, or that telemetry data is unavailable.\n" +
+                        "Do not mention a 10-minute window, online window, Active flag, or isActive.\n" +
                         "Reply in plain text only. Do not use markdown: no **, __, *, #, or backticks.\n" +
                         contextHint + "\n" +
                         _faq
@@ -551,6 +575,8 @@ namespace IotDashboard.Api.Services
 
             long? deviceId = request.DeviceId;
             string? deviceName = request.DeviceName;
+            long? requestedDeviceId = null;
+            string? requestedDeviceName = null;
 
             if (!string.IsNullOrWhiteSpace(argumentsJson))
             {
@@ -560,13 +586,24 @@ namespace IotDashboard.Api.Services
                     if (args.RootElement.TryGetProperty("deviceId", out var idEl) &&
                         idEl.ValueKind == JsonValueKind.Number &&
                         idEl.TryGetInt64(out var id))
-                        deviceId ??= id;
+                        requestedDeviceId = id;
 
                     if (args.RootElement.TryGetProperty("deviceName", out var nameEl) &&
                         nameEl.ValueKind == JsonValueKind.String)
-                        deviceName ??= nameEl.GetString();
+                        requestedDeviceName = nameEl.GetString();
                 }
                 catch { }
+            }
+
+            if (requestedDeviceId.HasValue)
+            {
+                deviceId = requestedDeviceId;
+                deviceName = requestedDeviceName;
+            }
+            else if (!string.IsNullOrWhiteSpace(requestedDeviceName))
+            {
+                deviceId = null;
+                deviceName = requestedDeviceName;
             }
 
             Device? device = null;
@@ -716,7 +753,16 @@ namespace IotDashboard.Api.Services
                 || m.Contains("listed")
                 || m.Contains("activit")
                 || m.Contains("scheduled today")
-                || m.Contains("devices are");
+                || m.Contains("devices are")
+                || LooksLikeLastPacketQuestion(message);
+        }
+
+        private static bool LooksLikeLastPacketQuestion(string message)
+        {
+            return message.Contains("last packet", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("last telemetry", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("last seen", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("last communication", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool LooksLikeOnlineCountQuestion(string message)
@@ -757,6 +803,50 @@ namespace IotDashboard.Api.Services
             var noun = message.Contains("site", StringComparison.OrdinalIgnoreCase) ? "sites" : "devices";
 
             answer = $"Online: {online} {noun}. Offline: {offline} {noun}. Total: {total} {noun}.";
+            return true;
+        }
+
+        private static bool TryFormatLastPacketAnswer(
+            string toolResult,
+            out string answer,
+            out string error)
+        {
+            answer = string.Empty;
+            error = string.Empty;
+
+            using var document = JsonDocument.Parse(toolResult);
+            var root = document.RootElement;
+            if (root.TryGetProperty("error", out var errorElement))
+            {
+                error = errorElement.GetString() ?? "Unable to retrieve the last packet timestamp.";
+                return false;
+            }
+
+            var deviceName = root.GetProperty("name").GetString();
+            var deviceCode = root.GetProperty("code").GetString();
+            var deviceLabel = !string.IsNullOrWhiteSpace(deviceCode)
+                ? $"device {deviceCode}"
+                : $"device {deviceName}";
+
+            if (!root.TryGetProperty("lastPacketAtUtc", out var timestampElement) ||
+                timestampElement.ValueKind == JsonValueKind.Null)
+            {
+                answer = $"No packet timestamp is available for {deviceLabel}.";
+                return true;
+            }
+
+            var timestamp = timestampElement.GetString();
+            if (!DateTimeOffset.TryParse(
+                    timestamp,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                    out var timestampUtc))
+            {
+                error = "The last packet timestamp could not be interpreted.";
+                return false;
+            }
+
+            answer = $"The last packet for {deviceLabel} was received at {timestampUtc:yyyy-MM-dd HH:mm:ss} UTC.";
             return true;
         }
 
@@ -983,8 +1073,9 @@ namespace IotDashboard.Api.Services
                     {
                         Name = "GetDeviceStatus",
                         Description =
-                            "Whether one device is online or offline, plus basic device fields. Prefer the selected device in the request. " +
-                            "Use for 'What is the status of a device?' Answer simply with online/offline; do not explain timing windows.",
+                            "Whether one device is online or offline, its last packet timestamp in UTC, and basic device fields. " +
+                            "Use for 'What is the status of a device?' or 'When did device 001 last send a packet?'. " +
+                            "Use an explicitly named device code/name from the question; otherwise prefer the selected device.",
                         Parameters = new
                         {
                             type = "object",
